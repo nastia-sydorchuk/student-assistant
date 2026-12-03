@@ -54,6 +54,26 @@ pytest
 The tests run offline: Gemini, the retriever, Chroma, and page fetching are
 replaced with fakes, so no API key, vector store, or network is needed.
 
+## Evaluation
+
+```
+pytest evals
+```
+
+Runs the 30 cases in `evals/cases.py` through the real chain (Gemini and
+`chroma_db/`), so it needs a real `GOOGLE_API_KEY` and takes about 3 minutes.
+`pytest` on its own never collects it. It checks that citations and links
+come from the retrieved pages, that answers contain the expected facts, and
+that handoffs, declines and wellbeing escalations fire when they should.
+
+The run passes if at least 90% of checks pass (`MIN_PASS_RATE` in
+`evals/conftest.py`), since the model isn't fully deterministic. Cases the
+chain currently gets wrong have a `known_failure` reason: their checks still
+run as expected failures, and show as XPASS once fixed.
+
+To add a case, take the facts from the scraped pages (not from memory of the
+site), and keep them short enough to survive rephrasing or translation.
+
 ## Endpoints
 
 - `GET /health` — liveness check.
@@ -90,6 +110,7 @@ replaced with fakes, so no API key, vector store, or network is needed.
 - `app/sessions.py` — in-memory chat history with TTL-based eviction.
 - `app/main.py` — the FastAPI app and routes.
 - `tests/` — pytest suite, one file per module.
+- `evals/` — evaluation set run against real Gemini (`pytest evals`).
 
 ## Known limitations
 

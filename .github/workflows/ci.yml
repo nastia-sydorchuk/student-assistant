@@ -59,6 +59,8 @@ jobs:
     env:
       # Compose errors out if GOOGLE_API_KEY is unset; the fake LLM never uses it
       GOOGLE_API_KEY: test
+      # Also required by compose; the e2e chat tests then cover the authenticated backend-to-RAG call
+      RAG_API_KEY: e2e-test-key
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

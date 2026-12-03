@@ -10,7 +10,7 @@ services:
     build: ./rag-service
     environment:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:?Set GOOGLE_API_KEY in .env (see .env.example)}
-      API_AUTH_KEY: ${RAG_API_KEY:-}
+      API_AUTH_KEY: ${RAG_API_KEY:?Set RAG_API_KEY in .env (see .env.example)}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
@@ -21,7 +21,7 @@ services:
     environment:
       MONGODB_URI: mongodb://mongo:27017/portal
       RAG_SERVICE_URL: http://rag:8000/rag-query
-      RAG_API_KEY: ${RAG_API_KEY:-}
+      RAG_API_KEY: ${RAG_API_KEY:?Set RAG_API_KEY in .env (see .env.example)}
       GOOGLE_TRANSLATE_KEY: ${GOOGLE_TRANSLATE_KEY:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]

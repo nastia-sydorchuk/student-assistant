@@ -73,9 +73,10 @@ flowchart LR
 
 ## Engineering decisions
 
-- **Citations you can trust.** The LLM returns structured output (`answer` + `source_ids`). The
-  service maps the IDs back to the documents it actually retrieved and drops any the model invents,
-  so every link shown to the student is a page the answer was grounded in.
+- **Citations you can trust.** The LLM returns structured output (`outcome` + `answer` +
+  `source_ids`). The service maps the IDs back to the documents it actually retrieved and drops any
+  the model invents, and shows no sources at all when the outcome is a decline or a handoff, so every
+  link shown to the student is a page the answer was grounded in.
 - **Grounded or handed off.** The assistant answers only from retrieved context. When the answer
   isn't there, it says so and routes the student to the right team's contact. Off-topic questions
   are declined, and messages showing emotional distress are escalated to the wellbeing team first.
@@ -83,7 +84,7 @@ flowchart LR
   question into a standalone English search query and picks a department (IT, wellbeing,
   international, ...) to filter on, so follow-ups such as "what about on my phone?" and questions in
   other languages still find the right pages. The department is an enum built from the contact
-  directory, so the model can't invent one. MMR keeps the four chunks diverse.
+  directory, so the model can't invent one. MMR keeps the six chunks from crowding onto one page.
 - **Translations cached by content hash.** Content is written once in English. The first request in
   another language translates it and stores the result with a hash of the English source. Editing
   one section re-translates only that section; unchanged content is never re-translated.
@@ -120,11 +121,14 @@ conclusive.
 Needs Docker and a free Gemini API key ([get one here](https://aistudio.google.com/apikey), no billing).
 
 ```bash
-cp .env.example .env      # paste your Gemini key into GOOGLE_API_KEY
+cp .env.example .env      # paste your Gemini key into GOOGLE_API_KEY, set RAG_API_KEY to any long random string
 docker compose up --build
 ```
 
 Open http://localhost:4200. The first build takes a few minutes.
+
+- **Service auth:** the RAG service is not published, and it rejects any request without the
+  `X-API-Key` header that the backend sends.
 
 - **Content:** MongoDB starts empty and the backend seeds it from
   [`backend/src/main/resources/seed/`](backend/src/main/resources/seed/) on first start.
@@ -192,6 +196,27 @@ docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --w
 docker compose down
 ```
 
+### RAG evaluation
+
+A fixed set of 30 cases runs through the real chain, with Gemini and the committed vector store:
+answerable questions (including follow-ups and other languages), questions the pages can't answer,
+off-topic questions and messages showing distress. Each answer is checked for:
+
+- **Grounded citations:** every cited source and every link in the answer comes from the retrieved
+  pages, and answerable questions cite the page that answers them.
+- **Expected facts:** the names, numbers and emails the answer needs.
+- **The right behaviour:** handoff to the right contact, declining without contacts, or pointing to
+  the wellbeing team.
+
+It runs in CI ([`rag-eval.yml`](.github/workflows/rag-eval.yml)) whenever the RAG service changes
+and on demand. The model isn't fully deterministic, so the job passes at a 90% check pass
+rate instead of requiring every check. Cases the chain currently gets wrong are recorded as known
+failures with their cause ([`evals/cases.py`](rag-service/evals/cases.py)).
+
+```bash
+cd rag-service && pytest evals      # needs a real GOOGLE_API_KEY; about 3 minutes
+```
+
 ## Trade-offs and what I'd change
 
 - **Response time is set by the LLM.** Each question makes two sequential Gemini calls: one to plan
@@ -200,11 +225,13 @@ docker compose down
   and the department choice into one call cut a question from three calls to two. On a 7-question
   check, all seven answers stayed the same in substance and five retrieved exactly the same chunks.
   Next step: stream the answer, so the student sees it as it's written.
-- **No automated evaluation set yet.** The user study showed students could get correct answers,
-  but retrieval quality isn't measured automatically. A set of questions with the pages that should answer them would give retrieval hit rate, citation precision
-  and handoff accuracy, and would show whether changes help. The first thing it would settle is the
-  department filter: it fits a small corpus split by department, but nothing yet shows it beats plain
-  vector search.
+- **Retrieval misses some answerable questions.** The evaluation set passes 25 of its 30 cases. It
+  first passed 21: sending the model six chunks instead of four, with MMR weighted more towards
+  relevance, recovered four cases where the answer chunk had been dropped for looking like its
+  neighbours. Three of the five left come from the department filter: some pages are tagged with a
+  department the routing rules never pick (library hours are `campus_info`, but library questions go
+  to `academic_info`), so the right page is filtered out. Next step: fix the page tags or drop the
+  filter, and let the eval show which cases recover.
 - **Chat history lives in memory.** It is simple and fast, but it limits the RAG service to one
   instance and is lost on restart. Redis would fix both.
 - **No rate limiting.** Every question costs two LLM calls, so a public deployment would need a
