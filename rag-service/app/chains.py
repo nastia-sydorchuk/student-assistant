@@ -37,9 +37,11 @@ SEARCH_SYSTEM_PROMPT = (
 )
 
 RETRIEVAL_KWARGS = {
-    "k": 4,  # final number of chunks sent to the LLM
+    "k": 6,  # final number of chunks sent to the LLM
     "fetch_k": 40,  # initial pool of chunks fetched before filtering
-    "lambda_mult": 0.5,  # diversity vs. relevance
+    # diversity vs. relevance: at 0.5 MMR dropped answer chunks for looking like neighbouring ones,
+    # since overlapping chunks of the same FAQ page repeat text
+    "lambda_mult": 0.7,
 }
 
 
@@ -69,12 +71,28 @@ SYSTEM_PROMPT = (
     "8. SOURCES: The Context is split into numbered sources ([Source 1], [Source 2], ...). In source_ids, list the numbers "
     "of the sources your answer is actually based on. Leave it empty if you declined, handed off, or did not use the Context. "
     "Never mention source numbers in the answer text itself.\n"
+    "9. OUTCOME: Set outcome to 'answered' if you answered from the Context, 'handed_off' if you followed rule 5, "
+    "'declined' if you followed rule 4, or 'wellbeing' if you followed rule 1.\n"
     "\nContact Directory: {contacts}\n"
     "Context:\n{context}"
 )
 
 
+Outcome = Literal["answered", "handed_off", "declined", "wellbeing"]
+
+# Only these replies are grounded in the Context. A decline or hand-off never shows sources, even if
+# the model lists some: it sometimes does when retrieval returned unrelated chunks.
+SOURCED_OUTCOMES = ("answered", "wellbeing")
+
+
 class RagAnswer(BaseModel):
+    # First, so the model decides what kind of reply it is before writing it
+    outcome: Outcome = Field(
+        description=(
+            "answered: answered from the Context. handed_off: the Context doesn't answer it, so you gave a contact. "
+            "declined: not about the university. wellbeing: the user showed distress, so you pointed them to wellbeing."
+        )
+    )
     answer: str = Field(description="The reply shown to the user, formatted in Markdown.")
     source_ids: list[int] = Field(
         description=(
@@ -86,6 +104,20 @@ class RagAnswer(BaseModel):
 
 def _format_docs(docs: list[Document]) -> str:
     return "\n\n".join(f"[Source {i}]\n{doc.page_content}" for i, doc in enumerate(docs, start=1))
+
+
+def cited_sources(result: RagAnswer, docs: list[Document]) -> list[str]:
+    if result.outcome not in SOURCED_OUTCOMES:
+        return []
+    # source_ids are 1-based positions in the retrieved docs; ignore any the
+    # model invented, and dedupe while keeping the model's order.
+    return list(
+        dict.fromkeys(
+            docs[i - 1].metadata["source"]
+            for i in result.source_ids
+            if 1 <= i <= len(docs) and "source" in docs[i - 1].metadata
+        )
+    )
 
 
 def build_conversational_chain(

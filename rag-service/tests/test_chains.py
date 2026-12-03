@@ -37,7 +37,7 @@ class FakeLLM(FakeListChatModel):
         def respond(prompt_value):
             if schema is RagAnswer:
                 self.qa_prompts.append(prompt_value.to_messages())
-                return RagAnswer(answer="Use eduroam.", source_ids=[1])
+                return RagAnswer(outcome="answered", answer="Use eduroam.", source_ids=[1])
             self.search_prompts.append(prompt_value.to_messages())
             return schema(**self.search)
 
@@ -125,7 +125,7 @@ def test_chain_returns_structured_result_and_raw_docs(chain_parts):
 
     response = _ask(chain, "How do I get on Wi-Fi?")
 
-    assert response["result"] == RagAnswer(answer="Use eduroam.", source_ids=[1])
+    assert response["result"] == RagAnswer(outcome="answered", answer="Use eduroam.", source_ids=[1])
     assert response["answer"] == "Use eduroam."
     assert response["context"] == DOCS
 

@@ -16,7 +16,7 @@ from app.sessions import TTLSessionStore
 class FakeChain:
     def __init__(self):
         self.calls = []
-        self.response = {"result": RagAnswer(answer="Hello", source_ids=[]), "context": []}
+        self.response = {"result": RagAnswer(outcome="answered", answer="Hello", source_ids=[]), "context": []}
         self.error = None
 
     async def ainvoke(self, inputs, config):
@@ -126,7 +126,7 @@ def test_query_passes_input_and_session_to_chain(client, fake_chain):
 
 def test_sources_map_ids_to_doc_urls_in_model_order_without_duplicates(client, fake_chain):
     fake_chain.response = {
-        "result": RagAnswer(answer="See these", source_ids=[3, 1, 3]),
+        "result": RagAnswer(outcome="answered", answer="See these", source_ids=[3, 1, 3]),
         "context": [
             Document(page_content="a", metadata={"source": "https://a"}),
             Document(page_content="b", metadata={"source": "https://b"}),
@@ -141,7 +141,7 @@ def test_sources_map_ids_to_doc_urls_in_model_order_without_duplicates(client, f
 
 def test_sources_ignore_invented_ids_and_docs_without_source(client, fake_chain):
     fake_chain.response = {
-        "result": RagAnswer(answer="See these", source_ids=[0, 1, 2, 5, -1]),
+        "result": RagAnswer(outcome="answered", answer="See these", source_ids=[0, 1, 2, 5, -1]),
         "context": [
             Document(page_content="a", metadata={"source": "https://a"}),
             Document(page_content="b", metadata={}),
@@ -155,7 +155,7 @@ def test_sources_ignore_invented_ids_and_docs_without_source(client, fake_chain)
 
 def test_same_url_from_different_chunks_is_listed_once(client, fake_chain):
     fake_chain.response = {
-        "result": RagAnswer(answer="See these", source_ids=[1, 2]),
+        "result": RagAnswer(outcome="answered", answer="See these", source_ids=[1, 2]),
         "context": [
             Document(page_content="a1", metadata={"source": "https://a"}),
             Document(page_content="a2", metadata={"source": "https://a"}),
@@ -165,6 +165,21 @@ def test_same_url_from_different_chunks_is_listed_once(client, fake_chain):
     response = client.post("/rag-query", json=_body())
 
     assert response.json()["sources"] == ["https://a"]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "sources"),
+    [("declined", []), ("handed_off", []), ("wellbeing", ["https://a"]), ("answered", ["https://a"])],
+)
+def test_only_answers_grounded_in_the_context_show_sources(client, fake_chain, outcome, sources):
+    fake_chain.response = {
+        "result": RagAnswer(outcome=outcome, answer="Reply", source_ids=[1]),
+        "context": [Document(page_content="a", metadata={"source": "https://a"})],
+    }
+
+    response = client.post("/rag-query", json=_body())
+
+    assert response.json()["sources"] == sources
 
 
 def test_greeting_seeds_new_session_only(client, session_store):

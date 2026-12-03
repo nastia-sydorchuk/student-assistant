@@ -12,7 +12,7 @@ def build_fake_chain() -> Runnable:
     """Stands in for the whole RAG chain in end-to-end tests: no vector store, no Gemini calls."""
     return RunnableLambda(
         lambda _: {
-            "result": RagAnswer(answer=CANNED_ANSWER, source_ids=[1]),
+            "result": RagAnswer(outcome="answered", answer=CANNED_ANSWER, source_ids=[1]),
             "context": [Document(page_content=CANNED_ANSWER, metadata={"source": CANNED_SOURCE})],
         }
     )

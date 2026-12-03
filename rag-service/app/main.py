@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import Runnable
 from pydantic import BaseModel, StringConstraints
 
-from .chains import RagAnswer, build_conversational_chain
+from .chains import RagAnswer, build_conversational_chain, cited_sources
 from .config import configure_logging, settings
 from .data import load_contacts
 from .fake_llm import build_fake_chain
@@ -90,16 +90,4 @@ async def query_rag(
         raise HTTPException(status_code=502, detail="Failed to generate an answer. Please try again.")
 
     result: RagAnswer = response["result"]
-    docs = response["context"]
-
-    # source_ids are 1-based positions in the retrieved docs; ignore any the
-    # model invented, and dedupe while keeping the model's order.
-    sources = list(
-        dict.fromkeys(
-            docs[i - 1].metadata["source"]
-            for i in result.source_ids
-            if 1 <= i <= len(docs) and "source" in docs[i - 1].metadata
-        )
-    )
-
-    return QueryResponse(answer=result.answer, sources=sources)
+    return QueryResponse(answer=result.answer, sources=cited_sources(result, response["context"]))
