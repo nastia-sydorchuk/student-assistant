@@ -12,3 +12,5 @@ langchain-chroma==1.1.0
 langchain-google-genai==4.2.1
 langchain-text-splitters==1.1.1
 chromadb==1.5.1
+# chromadb's built-in embedder calls Tokenizer.enable_truncation, which tokenizers 1.0 removed
+tokenizers==0.22.2
