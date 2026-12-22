@@ -1,13 +1,9 @@
 name: RAG eval
 
 # Runs the evaluation set in rag-service/evals against real Gemini. Kept out of ci.yml because it
-# needs an API key and spends free-tier quota, so it runs only when the RAG service changes and on
-# demand.
+# needs an API key and spends free-tier quota, so it runs only on pull requests that change the RAG
+# service and on demand (Actions > RAG eval > Run workflow), not on every push.
 on:
-  push:
-    paths:
-      - 'rag-service/**'
-      - '.github/workflows/rag-eval.yml'
   pull_request:
     paths:
       - 'rag-service/**'
@@ -16,6 +12,10 @@ on:
 
 # Runs share one key's rate limit, so never run two at once
 concurrency: rag-eval
+
+# The job only reads the code and uploads results, so its GITHUB_TOKEN gets nothing else
+permissions:
+  contents: read
 
 jobs:
   eval:

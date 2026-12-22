@@ -8,6 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 class Settings(BaseSettings):
     google_api_key: str
+    # Required to run the server (checked at startup in main.py); ingestion and evals don't need it
     api_auth_key: str | None = None
 
     llm_model: str = "gemini-3.5-flash-lite"

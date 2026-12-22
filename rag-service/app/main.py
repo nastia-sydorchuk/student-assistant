@@ -1,4 +1,5 @@
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
@@ -21,7 +22,10 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Runs once before the server accepts requests; a missing or empty vector store stops startup here
+    # Runs once before the server accepts requests; a missing auth key or vector store stops startup here.
+    # The key is checked here, not in Settings, because ingestion and evals import settings without serving.
+    if not settings.api_auth_key:
+        raise RuntimeError("API_AUTH_KEY is not set; the server will not run without authentication")
     session_store = TTLSessionStore(
         ttl_seconds=settings.session_ttl_seconds,
         max_messages=settings.max_history_messages,
@@ -47,7 +51,10 @@ def get_session_store(request: Request) -> TTLSessionStore:
 
 
 def verify_api_key(x_api_key: str | None = Header(default=None)) -> None:
-    if settings.api_auth_key and x_api_key != settings.api_auth_key:
+    expected = settings.api_auth_key
+    # Fails closed: with no key configured, every request is rejected rather than let through.
+    # compare_digest takes the same time wherever the strings differ, so timing can't reveal the key.
+    if not expected or x_api_key is None or not secrets.compare_digest(x_api_key.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 

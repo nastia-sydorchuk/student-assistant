@@ -149,7 +149,7 @@ and MongoDB.
 cd rag-service
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env              # set GOOGLE_API_KEY (Gemini)
+cp .env.example .env              # set GOOGLE_API_KEY (Gemini) and API_AUTH_KEY (any long random string)
 uvicorn app.main:app --port 8000
 ```
 
@@ -160,10 +160,10 @@ cd backend
 ./mvnw spring-boot:run             # http://localhost:8080
 ```
 
-Connects to `mongodb://localhost:27017/portal` and seeds any empty collections. Optional env vars:
+Connects to `mongodb://localhost:27017/portal` and seeds any empty collections. Set `RAG_API_KEY`
+to the RAG service's `API_AUTH_KEY`, or chat requests are rejected. Optional env vars:
 `MONGODB_URI`, `GOOGLE_TRANSLATE_KEY`, `RAG_SERVICE_URL` (default
-`http://localhost:8000/rag-query`), `RAG_API_KEY` (must match the RAG service's `API_AUTH_KEY`
-if that is set), `CORS_ALLOWED_ORIGINS`.
+`http://localhost:8000/rag-query`), `CORS_ALLOWED_ORIGINS`.
 
 **3. Frontend** ([details](frontend/README.md))
 

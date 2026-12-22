@@ -26,9 +26,17 @@ class FakeChain:
         return self.response
 
 
+API_KEY = "test-auth-key"
+AUTH = {"X-API-Key": API_KEY}
+
+
+@pytest.fixture(autouse=True)
+def auth_key(monkeypatch):
+    monkeypatch.setattr(settings, "api_auth_key", API_KEY)
+
+
 @pytest.fixture
-def fake_chain(monkeypatch):
-    monkeypatch.setattr(settings, "api_auth_key", None)
+def fake_chain():
     return FakeChain()
 
 
@@ -39,10 +47,11 @@ def session_store():
 
 @pytest.fixture
 def client(fake_chain, session_store):
-    # Without "with", TestClient skips the lifespan, so no vector store or LLM is loaded
+    # Without "with", TestClient skips the lifespan, so no vector store or LLM is loaded.
+    # Sends the right key by default; the auth tests override or drop it.
     app.dependency_overrides[get_chain] = lambda: fake_chain
     app.dependency_overrides[get_session_store] = lambda: session_store
-    yield TestClient(app)
+    yield TestClient(app, headers=AUTH)
     app.dependency_overrides.clear()
 
 
@@ -78,15 +87,25 @@ def test_startup_fails_without_a_vector_store(monkeypatch):
             pass
 
 
+@pytest.mark.parametrize("key", [None, ""])
+def test_startup_fails_without_an_auth_key(monkeypatch, key):
+    monkeypatch.setattr(settings, "api_auth_key", key)
+    monkeypatch.setattr(main, "load_vectorstore", lambda: "store")
+    monkeypatch.setattr(main, "build_conversational_chain", lambda *args: "chain")
+
+    with pytest.raises(RuntimeError, match="API_AUTH_KEY is not set"):
+        with TestClient(app):
+            pass
+
+
 def test_fake_llm_answers_with_a_source_and_needs_no_vector_store(monkeypatch):
     def fail():
         raise AssertionError("fake LLM mode must not load the vector store")
 
     monkeypatch.setattr(settings, "fake_llm", True)
-    monkeypatch.setattr(settings, "api_auth_key", None)
     monkeypatch.setattr(main, "load_vectorstore", fail)
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=AUTH) as client:
         response = client.post("/rag-query", json={"query": "Hi", "session_id": str(uuid4())})
 
     assert response.status_code == 200
@@ -238,25 +257,42 @@ def test_max_length_values_are_accepted(client):
     assert client.post("/rag-query", json=body).status_code == 200
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}])
-def test_auth_rejects_missing_or_wrong_key(client, fake_chain, monkeypatch, headers):
-    monkeypatch.setattr(settings, "api_auth_key", "secret")
-
-    response = client.post("/rag-query", json=_body(), headers=headers)
+# Non-ASCII bytes: the server must reject them, not crash comparing them
+@pytest.mark.parametrize("key", ["wrong", "", API_KEY + "x", API_KEY[:-1], "tëst-auth-key".encode("latin-1")])
+def test_auth_rejects_wrong_key(client, fake_chain, key):
+    response = client.post("/rag-query", json=_body(), headers={"X-API-Key": key})
 
     assert response.status_code == 401
     assert fake_chain.calls == []
 
 
-def test_auth_accepts_correct_key(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_auth_key", "secret")
+def test_auth_rejects_missing_key(client, fake_chain):
+    client.headers.pop("X-API-Key")
 
-    response = client.post("/rag-query", json=_body(), headers={"X-API-Key": "secret"})
+    response = client.post("/rag-query", json=_body())
+
+    assert response.status_code == 401
+    assert fake_chain.calls == []
+
+
+@pytest.mark.parametrize("configured", [None, ""])
+def test_auth_rejects_everything_when_no_key_is_configured(client, fake_chain, monkeypatch, configured):
+    # Fail closed: an unset key must never mean "auth off"
+    monkeypatch.setattr(settings, "api_auth_key", configured)
+
+    for headers in ({}, {"X-API-Key": ""}, {"X-API-Key": "anything"}):
+        client.headers.pop("X-API-Key", None)
+        assert client.post("/rag-query", json=_body(), headers=headers).status_code == 401
+    assert fake_chain.calls == []
+
+
+def test_auth_accepts_correct_key(client):
+    response = client.post("/rag-query", json=_body())
 
     assert response.status_code == 200
 
 
-def test_health_does_not_require_auth(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_auth_key", "secret")
+def test_health_does_not_require_auth(client):
+    client.headers.pop("X-API-Key")
 
     assert client.get("/health").status_code == 200

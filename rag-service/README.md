@@ -13,8 +13,9 @@ pip install -r requirements.txt
 copy .env.example .env        # or `cp` on macOS/Linux
 ```
 
-Fill in `GOOGLE_API_KEY` in `.env`. `API_AUTH_KEY` is optional (see
-`.env.example`).
+Fill in `GOOGLE_API_KEY` and `API_AUTH_KEY` in `.env` (see `.env.example`).
+The server refuses to start without `API_AUTH_KEY`; ingestion and evals
+don't need it.
 
 ## Building the knowledge base
 
@@ -95,9 +96,9 @@ site), and keep them short enough to survive rephrasing or translation.
   Length limits (longer values are rejected with 422): `query` 1–1000
   characters after trimming whitespace, `bot_greeting` 500.
 
-  If `API_AUTH_KEY` is set, requests must include an `X-API-Key` header with
-  that value. The backend sends it when its `RAG_API_KEY` env var is set to
-  the same value.
+  Requests must include an `X-API-Key` header matching `API_AUTH_KEY`, or
+  they are rejected with 401. The backend sends it from its `RAG_API_KEY`
+  env var, so set both to the same value.
 
 ## Project layout
 
