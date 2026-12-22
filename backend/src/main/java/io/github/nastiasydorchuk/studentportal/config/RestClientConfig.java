@@ -6,9 +6,15 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
+import java.time.Duration;
 
 @Configuration
 public class RestClientConfig {
+    // The RAG service runs on the same network, so a slow connect means it's down
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    // A chat answer is two Gemini calls of 10-20 s each on the free tier, so 20-40 s normally.
+    // A Gemini retry can push past this; the user then gets "temporarily unavailable" instead of waiting.
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
 
     @Bean
     public RestClient.Builder restClientBuilder() {
@@ -16,8 +22,10 @@ public class RestClientConfig {
         // and uvicorn (the Python RAG service) drops the request body when it sees one.
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(CONNECT_TIMEOUT)
                 .build();
-        return RestClient.builder()
-                .requestFactory(new JdkClientHttpRequestFactory(httpClient));
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(READ_TIMEOUT);
+        return RestClient.builder().requestFactory(requestFactory);
     }
 }

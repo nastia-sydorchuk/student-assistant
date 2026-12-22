@@ -129,6 +129,10 @@ def build_conversational_chain(
         model=settings.llm_model,
         temperature=0.0,
         google_api_key=settings.google_api_key,
+        # Calls take 10-20 s on the free tier, so 30 s leaves room for a slow one. One retry covers a
+        # dropped connection; more would mostly hit the same quota limit and outlast the backend's 60 s.
+        timeout=30,
+        max_retries=1,
     )
 
     search_prompt = ChatPromptTemplate.from_messages(

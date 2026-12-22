@@ -1,5 +1,8 @@
 package io.github.nastiasydorchuk.studentportal.translation;
 
+import com.google.cloud.translate.TranslateException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -11,6 +14,8 @@ import java.util.function.Function;
 // With translation disabled (no API key), a missing or outdated translation is served in English.
 @Component
 public class TranslationCache {
+    private static final Logger logger = LoggerFactory.getLogger(TranslationCache.class);
+
     private final TranslationService translationService;
     private final SourceHasher hasher;
 
@@ -30,6 +35,18 @@ public class TranslationCache {
         String hash = hasher.hash(visibleContent);
         return findStored.apply(language)
                 .filter(stored -> hash.equals(storedHash.apply(stored)))
-                .orElseGet(() -> translationService.isEnabled() ? translateAndSave.apply(english, hash) : english);
+                .orElseGet(() -> translationService.isEnabled() ? tryTranslate(language, english, hash, translateAndSave) : english);
+    }
+
+    // Caught here rather than per string in TranslationService: a fallback there would be saved as the
+    // translation with a matching hash, and the page would stay in English until the English changed.
+    // Here nothing is saved, so the next request tries again.
+    private <T> T tryTranslate(String language, T english, String hash, BiFunction<T, String, T> translateAndSave) {
+        try {
+            return translateAndSave.apply(english, hash);
+        } catch (TranslateException e) {
+            logger.warn("Translation to '{}' failed, serving English: {}", language, e.getMessage());
+            return english;
+        }
     }
 }
