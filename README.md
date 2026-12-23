@@ -59,7 +59,9 @@ flowchart LR
   F -->|/api| B[Spring Boot 4 API<br/>Java 21]
   B --> M[(MongoDB<br/>content + cached translations)]
   B --> T[Google Cloud Translate]
-  B -->|/rag-query| R[FastAPI RAG service]
+  B -->|gets access token| K[Keycloak<br/>identity provider]
+  B -->|/rag-query + Bearer token| R[FastAPI RAG service]
+  R -->|fetches signing keys| K
   R --> C[(Chroma vector store)]
   R --> G[Gemini]
   I[Ingestion CLI] -->|scrapes 44 official pages| C
@@ -68,8 +70,9 @@ flowchart LR
 | Service | Stack | Responsibility |
 |---|---|---|
 | [`frontend/`](frontend/) | Angular 21 (SSR), Bootstrap, ngx-translate, Google Maps | Portal pages, chat widget, language switching, campus map |
-| [`backend/`](backend/) | Spring Boot 4, Java 21, MongoDB, Google Cloud Translate | Content API, on-demand translation with hash-based cache invalidation, chat proxy |
-| [`rag-service/`](rag-service/) | FastAPI, LangChain, Chroma, Gemini, all-MiniLM-L6-v2 (ONNX) | Retrieval-augmented answers with citations and conversation memory |
+| [`backend/`](backend/) | Spring Boot 4, Java 21, Spring Security OAuth2 client, MongoDB, Google Cloud Translate | Content API, on-demand translation with hash-based cache invalidation, chat proxy |
+| [`rag-service/`](rag-service/) | FastAPI, LangChain, Chroma, Gemini, all-MiniLM-L6-v2 (ONNX), PyJWT | Retrieval-augmented answers with citations and conversation memory |
+| [`keycloak/`](keycloak/) | Keycloak 26, realm declared as JSON | Issues the short-lived access tokens for calls from the backend to the RAG service |
 
 ## Engineering decisions
 
@@ -91,8 +94,20 @@ flowchart LR
 - **Safe re-ingestion.** The vector store is rebuilt in a temporary directory and swapped in only
   when complete. Pages that fail to load abort the build (unless `--allow-partial` is passed) instead
   of silently shrinking the knowledge base.
-- **Failures are visible.** If the RAG service is down, the API returns `503` with a standard error
-  body and the chat shows a translated error. It never disguises an outage as an answer.
+- **Short-lived tokens between services, not a shared secret.** The backend gets a 5-minute access
+  token from Keycloak with the OAuth 2.0 client credentials grant and sends it with every chat
+  request. The RAG service checks the token's signature against Keycloak's published keys, then
+  its issuer, its audience (`rag-service`), its expiry and its scope (`rag.query`). A leaked token
+  stops working within minutes and opens nothing else, and the RAG service holds no secret at all.
+  All requests share one token, which is renewed a minute before it expires and dropped as soon as
+  the RAG service rejects it. New signing keys are picked up without a restart. The client, scope
+  and audience are declared in [`keycloak/student-portal-realm.json`](keycloak/student-portal-realm.json)
+  and reviewed like code. Moving to another OpenID Connect provider means changing the addresses in
+  configuration, plus the scope check where the provider names the claim differently (Okta uses
+  `scp`).
+- **Failures are visible.** If the RAG service or Keycloak is down, the API returns `503` with a
+  standard error body and the chat shows a translated error. It never disguises an outage as an
+  answer.
 - **Embeddings without PyTorch.** The embedding model runs on ONNX Runtime instead of PyTorch. It cut the Docker images from about 3.9 GB to 2.0 GB.
 
 ## Evaluation
@@ -140,33 +155,44 @@ Open http://localhost:4200. The first build takes a few minutes.
 
 ## Development
 
-To run the services individually with live reload. Prerequisites: Java 21+, Node 22+, Python 3.12+
-and MongoDB.
+To run the services individually with live reload. Prerequisites: Java 21+, Node 22+, Python 3.12+,
+MongoDB, and Docker for Keycloak.
 
-**1. RAG service** ([details](rag-service/README.md))
+**1. Keycloak**
+
+```bash
+cp .env.example .env              # set RAG_CLIENT_SECRET to any long random string; no other key is needed for this step
+docker compose -f docker-compose.dev.yml up -d    # http://localhost:8180, ready in about 30 s
+```
+
+Starts only Keycloak, published on `127.0.0.1:8180`, with the realm from
+[`keycloak/`](keycloak/). Its tokens still name `http://keycloak:8080/...` as their issuer, which
+is what the RAG service expects.
+
+**2. RAG service** ([details](rag-service/README.md))
 
 ```bash
 cd rag-service
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env              # set GOOGLE_API_KEY (Gemini), OIDC_ISSUER and OIDC_JWKS_URL
+cp .env.example .env              # set GOOGLE_API_KEY (Gemini); the OIDC_ settings already point at Keycloak above
 uvicorn app.main:app --port 8000
 ```
 
-**2. Backend**
+**3. Backend**
 
 ```bash
 cd backend
-./mvnw spring-boot:run             # http://localhost:8080
+RAG_CLIENT_SECRET=<the value from .env> ./mvnw spring-boot:run   # http://localhost:8080
 ```
 
-Connects to `mongodb://localhost:27017/portal` and seeds any empty collections. Set
-`RAG_CLIENT_SECRET` to the secret Keycloak was started with, or the backend gets no token and chat
-requests fail. Optional env vars: `MONGODB_URI`, `GOOGLE_TRANSLATE_KEY`, `RAG_SERVICE_URL` (default
+Connects to `mongodb://localhost:27017/portal` and seeds any empty collections. Without the right
+`RAG_CLIENT_SECRET`, Keycloak refuses the backend and chat requests fail with `503`. Optional env
+vars: `MONGODB_URI`, `GOOGLE_TRANSLATE_KEY`, `RAG_SERVICE_URL` (default
 `http://localhost:8000/rag-query`), `RAG_TOKEN_URI` (default
 `http://localhost:8180/realms/student-portal/protocol/openid-connect/token`), `CORS_ALLOWED_ORIGINS`.
 
-**3. Frontend** ([details](frontend/README.md))
+**4. Frontend** ([details](frontend/README.md))
 
 ```bash
 cd frontend
@@ -177,8 +203,14 @@ npm start                          # http://localhost:4200, proxies /api to the 
 
 ## Tests
 
-279 automated tests: JUnit 115, pytest 65, Vitest 99. The LLM, vector store, Translate API and
-network are faked, so every suite runs offline with no API keys.
+333 automated tests: JUnit 127, pytest 107, Vitest 99. The LLM, vector store, Translate API,
+Keycloak and network are faked, so every suite runs offline with no API keys.
+
+The auth tests cover both sides of the token flow. On the backend, Spring's real token handling runs
+against a mocked token endpoint: one token reused across requests, renewed before expiry, replaced
+after a rejection, and a clear `503` when Keycloak refuses the client or is down. In the RAG service,
+tokens signed with a test key pair check every rejection: expired, wrong issuer or audience, missing
+scope, forged or tampered signature, `alg: none`, and HS256 signed with the public key.
 
 From the repository root:
 
@@ -188,8 +220,9 @@ From the repository root:
 (cd frontend && npm test -- --watch=false && npm run lint)
 ```
 
-A Playwright test also runs the chat through the real stack, with `FAKE_LLM=1` giving a canned answer
-instead of calling Gemini. `GOOGLE_API_KEY` only has to be set, so any value works:
+A Playwright test also runs the chat through the real stack, Keycloak included, with `FAKE_LLM=1`
+giving a canned answer instead of calling Gemini. `GOOGLE_API_KEY` and `RAG_CLIENT_SECRET` only
+have to be set, so any values work:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
@@ -237,6 +270,12 @@ cd rag-service && pytest evals      # needs a real GOOGLE_API_KEY; about 3 minut
   instance and is lost on restart. Redis would fix both.
 - **No rate limiting.** Every question costs two LLM calls, so a public deployment would need a
   per-client limit, at the backend or a gateway.
+- **Keycloak runs in development mode.** That means plain HTTP, an embedded database, and the realm
+  imported from the repository on start. It adds about 760 MB of memory and 30 s to startup. A
+  deployment would use production mode with TLS and Postgres, or a managed identity provider.
+- **One shared secret remains.** The backend proves its identity to Keycloak with a client secret,
+  which lives in `.env`. Next step: `private_key_jwt`, where the backend signs a short assertion with
+  its own private key and Keycloak holds only the public key, so no shared secret exists anywhere.
 - **Translation happens on first view.** The first visitor in each language waits for the Translate
   API. Translating whenever the English content changes would remove that wait.
 - **The vector store is committed to git.** That makes setup a single command with no scraping, at

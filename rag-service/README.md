@@ -13,9 +13,10 @@ pip install -r requirements.txt
 copy .env.example .env        # or `cp` on macOS/Linux
 ```
 
-Fill in `GOOGLE_API_KEY`, `OIDC_ISSUER` and `OIDC_JWKS_URL` in `.env` (see
-`.env.example`). The server refuses to start without the two `OIDC_` settings;
-ingestion and evals don't need them.
+Fill in `GOOGLE_API_KEY` in `.env`. `OIDC_ISSUER` and `OIDC_JWKS_URL` are
+prefilled for Keycloak started with `docker-compose.dev.yml` (see Development
+in the main README). The server refuses to start without the two `OIDC_`
+settings; ingestion and evals don't need them.
 
 ## Building the knowledge base
 

@@ -1,0 +1,13 @@
+# Keycloak alone, published on localhost:8180, for running the other services outside Docker
+# (see Development in README.md). Needs only RAG_CLIENT_SECRET in .env:
+#   docker compose -f docker-compose.dev.yml up -d
+# Published on 127.0.0.1 only, so other machines on the network can't reach it.
+# Own project name, so it never replaces the Keycloak container of the full stack
+name: student-assistant-dev
+services:
+  keycloak:
+    extends:
+      file: keycloak/compose.yml
+      service: keycloak
+    ports:
+      - "127.0.0.1:8180:8080"

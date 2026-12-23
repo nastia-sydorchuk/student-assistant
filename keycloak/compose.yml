@@ -1,0 +1,30 @@
+# Keycloak on its own, so it can start without the other services' settings (Compose checks every
+# required variable in a file it loads). docker-compose.yml and docker-compose.dev.yml both extend it.
+#
+# Identity provider: issues the short-lived tokens the backend uses to call the RAG service.
+# The realm (client, scope, audience) is declared in student-portal-realm.json and imported on start.
+# Dev mode: plain HTTP and an embedded database. A production setup would use start, TLS and Postgres.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      # Fixes the token's issuer (iss) whichever address the token was requested from
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HEALTH_ENABLED: "true"
+      # Filled into the realm file's ${RAG_CLIENT_SECRET} placeholder on import
+      RAG_CLIENT_SECRET: ${RAG_CLIENT_SECRET:?Set RAG_CLIENT_SECRET in .env (see .env.example)}
+    volumes:
+      - ./student-portal-realm.json:/opt/keycloak/data/import/student-portal-realm.json:ro
+    healthcheck:
+      # The image has no curl, so bash's /dev/tcp calls the readiness endpoint on the management port
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 5s
+      retries: 30
