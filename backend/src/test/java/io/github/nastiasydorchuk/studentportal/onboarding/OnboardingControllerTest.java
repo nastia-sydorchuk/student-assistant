@@ -4,6 +4,7 @@ import io.github.nastiasydorchuk.studentportal.common.error.RecordNotFoundExcept
 import io.github.nastiasydorchuk.studentportal.common.language.LanguageResolver;
 import io.github.nastiasydorchuk.studentportal.onboarding.api.CohortResponse;
 import io.github.nastiasydorchuk.studentportal.onboarding.domain.*;
+import io.github.nastiasydorchuk.studentportal.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -20,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = OnboardingController.class, properties = "app.supported-languages=en,es,fr,de")
-@Import(LanguageResolver.class)
+@Import({LanguageResolver.class, SecurityConfig.class})
 class OnboardingControllerTest {
 
     @Autowired

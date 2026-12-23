@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.supported-languages=en",
         "app.cors.allowed-origins=http://localhost:4200,https://portal.example.com"
 })
-@Import({LanguageResolver.class, CorsConfig.class})
+@Import({LanguageResolver.class, CorsConfig.class, SecurityConfig.class})
 class CorsConfigTest {
 
     @Autowired

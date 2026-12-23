@@ -53,7 +53,9 @@ services:
     environment:
       MONGODB_URI: mongodb://mongo:27017/portal
       RAG_SERVICE_URL: http://rag:8000/rag-query
-      RAG_API_KEY: ${RAG_API_KEY:?Set RAG_API_KEY in .env (see .env.example)}
+      # The backend gets its RAG service access tokens here, as client portal-backend with this secret
+      RAG_TOKEN_URI: http://keycloak:8080/realms/student-portal/protocol/openid-connect/token
+      RAG_CLIENT_SECRET: ${RAG_CLIENT_SECRET:?Set RAG_CLIENT_SECRET in .env (see .env.example)}
       GOOGLE_TRANSLATE_KEY: ${GOOGLE_TRANSLATE_KEY:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
@@ -62,6 +64,8 @@ services:
     depends_on:
       mongo:
         condition: service_started
+      keycloak:
+        condition: service_healthy
       rag:
         condition: service_healthy
 

@@ -18,6 +18,11 @@ public class RestClientConfig {
 
     @Bean
     public RestClient.Builder restClientBuilder() {
+        return RestClient.builder().requestFactory(requestFactory(READ_TIMEOUT));
+    }
+
+    // Also used for the token endpoint (RagClientConfig), which needs a shorter read timeout
+    public static JdkClientHttpRequestFactory requestFactory(Duration readTimeout) {
         // Force HTTP/1.1: the JDK client otherwise sends an h2c upgrade on plain http://,
         // and uvicorn (the Python RAG service) drops the request body when it sees one.
         HttpClient httpClient = HttpClient.newBuilder()
@@ -25,7 +30,7 @@ public class RestClientConfig {
                 .connectTimeout(CONNECT_TIMEOUT)
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(READ_TIMEOUT);
-        return RestClient.builder().requestFactory(requestFactory);
+        requestFactory.setReadTimeout(readTimeout);
+        return requestFactory;
     }
 }

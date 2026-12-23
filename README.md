@@ -121,14 +121,14 @@ conclusive.
 Needs Docker and a free Gemini API key ([get one here](https://aistudio.google.com/apikey), no billing).
 
 ```bash
-cp .env.example .env      # paste your Gemini key into GOOGLE_API_KEY, set RAG_API_KEY and RAG_CLIENT_SECRET to long random strings
+cp .env.example .env      # paste your Gemini key into GOOGLE_API_KEY, set RAG_CLIENT_SECRET to a long random string
 docker compose up --build
 ```
 
 Open http://localhost:4200. The first build takes a few minutes.
 
-- **Service auth:** the RAG service is not published, and it rejects any request without the
-  `X-API-Key` header that the backend sends.
+- **Service auth:** the RAG service is not published, and it accepts only requests with a valid
+  access token, which the backend gets from Keycloak with the OAuth 2.0 client credentials grant.
 
 - **Content:** MongoDB starts empty and the backend seeds it from
   [`backend/src/main/resources/seed/`](backend/src/main/resources/seed/) on first start.
@@ -149,7 +149,7 @@ and MongoDB.
 cd rag-service
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env              # set GOOGLE_API_KEY (Gemini) and API_AUTH_KEY (any long random string)
+cp .env.example .env              # set GOOGLE_API_KEY (Gemini), OIDC_ISSUER and OIDC_JWKS_URL
 uvicorn app.main:app --port 8000
 ```
 
@@ -160,10 +160,11 @@ cd backend
 ./mvnw spring-boot:run             # http://localhost:8080
 ```
 
-Connects to `mongodb://localhost:27017/portal` and seeds any empty collections. Set `RAG_API_KEY`
-to the RAG service's `API_AUTH_KEY`, or chat requests are rejected. Optional env vars:
-`MONGODB_URI`, `GOOGLE_TRANSLATE_KEY`, `RAG_SERVICE_URL` (default
-`http://localhost:8000/rag-query`), `CORS_ALLOWED_ORIGINS`.
+Connects to `mongodb://localhost:27017/portal` and seeds any empty collections. Set
+`RAG_CLIENT_SECRET` to the secret Keycloak was started with, or the backend gets no token and chat
+requests fail. Optional env vars: `MONGODB_URI`, `GOOGLE_TRANSLATE_KEY`, `RAG_SERVICE_URL` (default
+`http://localhost:8000/rag-query`), `RAG_TOKEN_URI` (default
+`http://localhost:8180/realms/student-portal/protocol/openid-connect/token`), `CORS_ALLOWED_ORIGINS`.
 
 **3. Frontend** ([details](frontend/README.md))
 

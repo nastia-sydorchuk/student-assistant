@@ -1,5 +1,6 @@
 package io.github.nastiasydorchuk.studentportal.common.language;
 
+import io.github.nastiasydorchuk.studentportal.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -12,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // "xx" has no JDK display name, so it falls back to the code itself
 @WebMvcTest(controllers = LanguageController.class, properties = "app.supported-languages=en,es,fr,de,uk,xx")
-@Import(LanguageResolver.class)
+@Import({LanguageResolver.class, SecurityConfig.class})
 class LanguageControllerTest {
 
     @Autowired

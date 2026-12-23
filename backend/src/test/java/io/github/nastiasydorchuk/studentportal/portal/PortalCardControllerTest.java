@@ -3,6 +3,7 @@ package io.github.nastiasydorchuk.studentportal.portal;
 import io.github.nastiasydorchuk.studentportal.common.error.RecordNotFoundException;
 import io.github.nastiasydorchuk.studentportal.common.language.LanguageResolver;
 import io.github.nastiasydorchuk.studentportal.portal.domain.PortalCard;
+import io.github.nastiasydorchuk.studentportal.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -17,7 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = PortalCardController.class, properties = "app.supported-languages=en,es,fr,de")
-@Import(LanguageResolver.class)
+@Import({LanguageResolver.class, SecurityConfig.class})
 class PortalCardControllerTest {
 
     @Autowired

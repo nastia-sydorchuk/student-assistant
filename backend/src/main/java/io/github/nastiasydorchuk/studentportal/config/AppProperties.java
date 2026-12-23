@@ -18,7 +18,8 @@ public record AppProperties(
         @NotNull @Valid Rag rag,
         @NotNull @Valid Cors cors
 ) {
-    public record Rag(@NotBlank String url, String apiKey) {} // apiKey is optional
+    // The RAG service's access tokens are configured under spring.security.oauth2.client (see RagClientConfig)
+    public record Rag(@NotBlank String url) {}
 
     public record Cors(@NotEmpty List<String> allowedOrigins) {}
 }

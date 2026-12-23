@@ -1,5 +1,6 @@
 package io.github.nastiasydorchuk.studentportal.common.error;
 
+import io.github.nastiasydorchuk.studentportal.config.SecurityConfig;
 import io.github.nastiasydorchuk.studentportal.chat.api.ChatRequest;
 import io.github.nastiasydorchuk.studentportal.common.language.LanguageResolver;
 import io.github.nastiasydorchuk.studentportal.portal.PortalCardController;
@@ -20,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Drives the handler through a real endpoint whose service is made to throw
 @WebMvcTest(controllers = PortalCardController.class, properties = "app.supported-languages=en")
-@Import(LanguageResolver.class)
+@Import({LanguageResolver.class, SecurityConfig.class})
 class GlobalExceptionHandlerTest {
 
     @Autowired

@@ -59,9 +59,8 @@ jobs:
     env:
       # Compose errors out if GOOGLE_API_KEY is unset; the fake LLM never uses it
       GOOGLE_API_KEY: test
-      # Also required by compose; the e2e chat tests then cover the authenticated backend-to-RAG call
-      RAG_API_KEY: e2e-test-key
-      # Required by compose for Keycloak's realm import
+      # Also required by compose; the e2e chat tests then cover the real token flow
+      # (backend gets a token from Keycloak, RAG service checks it)
       RAG_CLIENT_SECRET: e2e-test-client-secret
     steps:
       - uses: actions/checkout@v4

@@ -25,7 +25,6 @@ class AppPropertiesTest {
 
             assertThat(properties.supportedLanguages()).containsExactly("en", "es");
             assertThat(properties.rag().url()).isEqualTo("http://rag:8000/rag-query");
-            assertThat(properties.rag().apiKey()).isNull();
             assertThat(properties.cors().allowedOrigins()).containsExactly("http://localhost:4200");
         });
     }
