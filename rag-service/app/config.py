@@ -8,8 +8,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 class Settings(BaseSettings):
     google_api_key: str
-    # Required to run the server (checked at startup in main.py); ingestion and evals don't need it
-    api_auth_key: str | None = None
+    # Access token checks (see auth.py). Issuer and JWKS URL are required to run the server (checked at
+    # startup in main.py); ingestion and evals don't need them. Both are set explicitly rather than read
+    # from the identity provider's discovery document, which advertises addresses only Docker can resolve.
+    oidc_issuer: str | None = None
+    oidc_jwks_url: str | None = None
+    # This service's name in the token's aud claim
+    oidc_audience: str = "rag-service"
 
     llm_model: str = "gemini-3.5-flash-lite"
     fake_llm: bool = False

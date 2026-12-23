@@ -6,53 +6,14 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
 from app import main
+from app.auth import get_jwks_client
 from app.chains import RagAnswer
 from app.config import settings
 from app.fake_llm import CANNED_ANSWER, CANNED_SOURCE
-from app.main import app, get_chain, get_session_store
-from app.sessions import TTLSessionStore
+from app.main import app
 
-
-class FakeChain:
-    def __init__(self):
-        self.calls = []
-        self.response = {"result": RagAnswer(outcome="answered", answer="Hello", source_ids=[]), "context": []}
-        self.error = None
-
-    async def ainvoke(self, inputs, config):
-        self.calls.append((inputs, config))
-        if self.error:
-            raise self.error
-        return self.response
-
-
-API_KEY = "test-auth-key"
-AUTH = {"X-API-Key": API_KEY}
-
-
-@pytest.fixture(autouse=True)
-def auth_key(monkeypatch):
-    monkeypatch.setattr(settings, "api_auth_key", API_KEY)
-
-
-@pytest.fixture
-def fake_chain():
-    return FakeChain()
-
-
-@pytest.fixture
-def session_store():
-    return TTLSessionStore(ttl_seconds=60, max_messages=10)
-
-
-@pytest.fixture
-def client(fake_chain, session_store):
-    # Without "with", TestClient skips the lifespan, so no vector store or LLM is loaded.
-    # Sends the right key by default; the auth tests override or drop it.
-    app.dependency_overrides[get_chain] = lambda: fake_chain
-    app.dependency_overrides[get_session_store] = lambda: session_store
-    yield TestClient(app, headers=AUTH)
-    app.dependency_overrides.clear()
+# FakeChain and the client fixture, which sends a valid access token, are in conftest.py.
+# The access token checks are tested in test_auth.py.
 
 
 # --- startup -----------------------------------------------------------------
@@ -87,26 +48,39 @@ def test_startup_fails_without_a_vector_store(monkeypatch):
             pass
 
 
-@pytest.mark.parametrize("key", [None, ""])
-def test_startup_fails_without_an_auth_key(monkeypatch, key):
-    monkeypatch.setattr(settings, "api_auth_key", key)
+@pytest.mark.parametrize(
+    ("unset", "message"),
+    [
+        (["oidc_issuer"], "OIDC_ISSUER not set"),
+        (["oidc_jwks_url"], "OIDC_JWKS_URL not set"),
+        (["oidc_issuer", "oidc_jwks_url"], "OIDC_ISSUER, OIDC_JWKS_URL not set"),
+    ],
+)
+@pytest.mark.parametrize("value", [None, ""])
+def test_startup_fails_without_auth_settings(monkeypatch, unset, message, value):
+    for name in unset:
+        monkeypatch.setattr(settings, name, value)
     monkeypatch.setattr(main, "load_vectorstore", lambda: "store")
     monkeypatch.setattr(main, "build_conversational_chain", lambda *args: "chain")
 
-    with pytest.raises(RuntimeError, match="API_AUTH_KEY is not set"):
+    with pytest.raises(RuntimeError, match=message):
         with TestClient(app):
             pass
 
 
-def test_fake_llm_answers_with_a_source_and_needs_no_vector_store(monkeypatch):
+def test_fake_llm_answers_with_a_source_and_needs_no_vector_store(monkeypatch, jwks_client, make_token):
     def fail():
         raise AssertionError("fake LLM mode must not load the vector store")
 
     monkeypatch.setattr(settings, "fake_llm", True)
     monkeypatch.setattr(main, "load_vectorstore", fail)
+    app.dependency_overrides[get_jwks_client] = lambda: jwks_client
 
-    with TestClient(app, headers=AUTH) as client:
-        response = client.post("/rag-query", json={"query": "Hi", "session_id": str(uuid4())})
+    try:
+        with TestClient(app, headers={"Authorization": f"Bearer {make_token()}"}) as client:
+            response = client.post("/rag-query", json={"query": "Hi", "session_id": str(uuid4())})
+    finally:
+        app.dependency_overrides.clear()
 
     assert response.status_code == 200
     assert response.json() == {"answer": CANNED_ANSWER, "sources": [CANNED_SOURCE]}
@@ -255,44 +229,3 @@ def test_max_length_values_are_accepted(client):
     body = _body(query="x" * 1000, bot_greeting="x" * 500)
 
     assert client.post("/rag-query", json=body).status_code == 200
-
-
-# Non-ASCII bytes: the server must reject them, not crash comparing them
-@pytest.mark.parametrize("key", ["wrong", "", API_KEY + "x", API_KEY[:-1], "tëst-auth-key".encode("latin-1")])
-def test_auth_rejects_wrong_key(client, fake_chain, key):
-    response = client.post("/rag-query", json=_body(), headers={"X-API-Key": key})
-
-    assert response.status_code == 401
-    assert fake_chain.calls == []
-
-
-def test_auth_rejects_missing_key(client, fake_chain):
-    client.headers.pop("X-API-Key")
-
-    response = client.post("/rag-query", json=_body())
-
-    assert response.status_code == 401
-    assert fake_chain.calls == []
-
-
-@pytest.mark.parametrize("configured", [None, ""])
-def test_auth_rejects_everything_when_no_key_is_configured(client, fake_chain, monkeypatch, configured):
-    # Fail closed: an unset key must never mean "auth off"
-    monkeypatch.setattr(settings, "api_auth_key", configured)
-
-    for headers in ({}, {"X-API-Key": ""}, {"X-API-Key": "anything"}):
-        client.headers.pop("X-API-Key", None)
-        assert client.post("/rag-query", json=_body(), headers=headers).status_code == 401
-    assert fake_chain.calls == []
-
-
-def test_auth_accepts_correct_key(client):
-    response = client.post("/rag-query", json=_body())
-
-    assert response.status_code == 200
-
-
-def test_health_does_not_require_auth(client):
-    client.headers.pop("X-API-Key")
-
-    assert client.get("/health").status_code == 200

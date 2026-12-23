@@ -37,11 +37,16 @@ services:
     build: ./rag-service
     environment:
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:?Set GOOGLE_API_KEY in .env (see .env.example)}
-      API_AUTH_KEY: ${RAG_API_KEY:?Set RAG_API_KEY in .env (see .env.example)}
+      # Access tokens must come from this issuer (the KC_HOSTNAME above) and be signed by its keys
+      OIDC_ISSUER: http://keycloak:8080/realms/student-portal
+      OIDC_JWKS_URL: http://keycloak:8080/realms/student-portal/protocol/openid-connect/certs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
       retries: 30
+    depends_on:
+      keycloak:
+        condition: service_healthy
 
   backend:
     build: ./backend

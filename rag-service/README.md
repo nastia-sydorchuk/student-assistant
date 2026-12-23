@@ -13,9 +13,9 @@ pip install -r requirements.txt
 copy .env.example .env        # or `cp` on macOS/Linux
 ```
 
-Fill in `GOOGLE_API_KEY` and `API_AUTH_KEY` in `.env` (see `.env.example`).
-The server refuses to start without `API_AUTH_KEY`; ingestion and evals
-don't need it.
+Fill in `GOOGLE_API_KEY`, `OIDC_ISSUER` and `OIDC_JWKS_URL` in `.env` (see
+`.env.example`). The server refuses to start without the two `OIDC_` settings;
+ingestion and evals don't need them.
 
 ## Building the knowledge base
 
@@ -96,9 +96,23 @@ site), and keep them short enough to survive rephrasing or translation.
   Length limits (longer values are rejected with 422): `query` 1–1000
   characters after trimming whitespace, `bot_greeting` 500.
 
-  Requests must include an `X-API-Key` header matching `API_AUTH_KEY`, or
-  they are rejected with 401. The backend sends it from its `RAG_API_KEY`
-  env var, so set both to the same value.
+  Requests must include an OAuth 2.0 access token, `Authorization: Bearer
+  <token>`, which the backend gets from Keycloak with the client credentials
+  grant. The service checks that the token:
+
+  - is signed with RS256 by one of the keys published at `OIDC_JWKS_URL`
+    (fetched on first use, cached, and fetched again when a token names a new
+    key, so key rotation needs no restart);
+  - has `iss` equal to `OIDC_ISSUER` and `rag-service` in `aud`;
+  - has not expired (30 s allowed for clock differences);
+  - has `rag.query` in `scope`.
+
+  Responses follow RFC 6750: 401 with `WWW-Authenticate: Bearer` when no
+  token is sent, 401 with `error="invalid_token"` when the token fails a
+  check, and 403 with `error="insufficient_scope"` when the scope is missing.
+  If the keys can't be fetched, the response is 503: the token may be valid,
+  the service just can't check it. Rejection reasons are logged; tokens never
+  are.
 
 ## Project layout
 
@@ -109,6 +123,7 @@ site), and keep them short enough to survive rephrasing or translation.
   server uses at startup.
 - `app/chains.py` — prompts, retriever, and the conversational RAG chain.
 - `app/sessions.py` — in-memory chat history with TTL-based eviction.
+- `app/auth.py` — access token checks for `/rag-query`.
 - `app/main.py` — the FastAPI app and routes.
 - `tests/` — pytest suite, one file per module.
 - `evals/` — evaluation set run against real Gemini (`pytest evals`).
