@@ -61,6 +61,8 @@ jobs:
       GOOGLE_API_KEY: test
       # Also required by compose; the e2e chat tests then cover the authenticated backend-to-RAG call
       RAG_API_KEY: e2e-test-key
+      # Required by compose for Keycloak's realm import
+      RAG_CLIENT_SECRET: e2e-test-client-secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

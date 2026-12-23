@@ -121,7 +121,7 @@ conclusive.
 Needs Docker and a free Gemini API key ([get one here](https://aistudio.google.com/apikey), no billing).
 
 ```bash
-cp .env.example .env      # paste your Gemini key into GOOGLE_API_KEY, set RAG_API_KEY to any long random string
+cp .env.example .env      # paste your Gemini key into GOOGLE_API_KEY, set RAG_API_KEY and RAG_CLIENT_SECRET to long random strings
 docker compose up --build
 ```
 
